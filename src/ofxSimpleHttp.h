@@ -95,18 +95,18 @@ class ofxSimpleHttp : public ofThread{
 														std::string outputDir = ".",
 														std::string expectedChecksum = ""); //by default, ofxSimpleHttp uses SHA1
 
-		void						update(); //this is mainly used to get notifications in the main thread
+		void					update(); //this is mainly used to get notifications in the main thread
 
-		void						draw(float x, float y , float w , float h);	//draws a box
-		void						draw(float x, float y);	//draws a box
+		void					draw(float x, float y , float w , float h);	//draws a box
+		void					draw(float x, float y);	//draws a box
 		std::string				drawableString(int urlLen = 0);
-		void						drawMinimal(float x, float y,
+		void					drawMinimal(float x, float y,
 											bool withBg = false,
 											ofColor fontColor = ofColor::white,
 											ofColor bgColor = ofColor::black);	//draws a one-line status
 		std::string				minimalDrawableString();
 
-		void						stopCurrentDownload(bool emptyQueue); //if there's more downloads on queue, next will start immediatelly
+		void					stopCurrentDownload(bool emptyQueue); //if there's more downloads on queue, next will start immediatelly
 
 		int						getPendingDownloads();
 		float					getCurrentDownloadProgress();	//retuns [0..1] how complete is the download
@@ -117,27 +117,27 @@ class ofxSimpleHttp : public ofThread{
 
 		void 					setProxyConfiguration(const ProxyConfig & c);
 
-		void						setTimeOut(int seconds);
-		void						setUserAgent(std::string newUserAgent );
-		void						setCredentials(std::string username, std::string password);
-		void						setMaxQueueLength(int len);
+		void					setTimeOut(int seconds);
+		void					setUserAgent(std::string newUserAgent );
+		void					setCredentials(std::string username, std::string password);
+		void					setMaxQueueLength(int len);
 		void 					setCopyBufferSize(float KB); /*in KiloBytes (1 -> 1024 bytes)*/
-		void						setIdleTimeAfterEachDownload(float seconds); //wait a bit before notifying once the dowload is over
-		void						setChecksumType(ofxChecksum::Type); //when you supply a checksum to compare a downloaded file against, what type will it be?
+		void					setIdleTimeAfterEachDownload(float seconds); //wait a bit before notifying once the dowload is over
+		void					setChecksumType(ofxChecksum::Type); //when you supply a checksum to compare a downloaded file against, what type will it be?
 
-		void						setCancelCurrentDownloadOnDestruction(bool doIt);
-		void						setCancelPendingDownloadsOnDestruction(bool cancelAll);
+		void					setCancelCurrentDownloadOnDestruction(bool doIt);
+		void					setCancelPendingDownloadsOnDestruction(bool cancelAll);
 
-		void						addCustomHttpHeader(std::string headerName, std::string headerContent);
-		void						setNotifyFromMainThread(bool mainThread);
+		void					addCustomHttpHeader(std::string headerName, std::string headerContent);
+		void					setNotifyFromMainThread(bool mainThread);
 
 								//if a download is requested and file already exists on disk,
 								//do we require a checksum match to assume the file is good?
 								//ie, if the user doesnt provide a checksum, what do we do?
-		void						setNeedsChecksumMatchToSkipDownload(bool needs);
-		void						setSpeedLimit(float KB_per_sec);
+		void					setNeedsChecksumMatchToSkipDownload(bool needs);
+		void					setSpeedLimit(float KB_per_sec);
 
-		void						setSilent(bool noLogging);
+		void					setSilent(bool noLogging);
 
         // Opt-in, disabled by default. Configure while idle, like other settings.
         // Reuses fully consumed HTTP(S) connections within this instance only.
@@ -149,10 +149,10 @@ class ofxSimpleHttp : public ofThread{
 		// https support //////////////////////////////////////////////////////////////
 
 		//call once, before any https connection is made
-		static void 				createSslContext(Poco::Net::Context::Usage = Poco::Net::Context::CLIENT_USE,
+		static void 			createSslContext(Poco::Net::Context::Usage = Poco::Net::Context::CLIENT_USE,
 													 Poco::Net::Context::VerificationMode verMode = Poco::Net::Context::VERIFY_NONE);
 
-		static void 				destroySslContext(); //call once when no longer need https, once all trasnfers are finished
+		static void 			destroySslContext(); //call once when no longer need https, once all trasnfers are finished
 													//or just b4 app exit
 
 		// STATIC Utility Methods ////////////////////////////////////////////////////////

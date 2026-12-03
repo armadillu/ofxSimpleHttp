@@ -29,6 +29,18 @@ using namespace Poco;
 using Poco::Exception;
 using Poco::Net::HTTPClientSession;
 
+namespace {
+std::string calculateFileChecksum(const std::string& path, ofxChecksum::Type type){
+	switch(type){
+		case ofxChecksum::Type::SHA1:        return ofxChecksum::calcSha1(path);
+		case ofxChecksum::Type::XX_HASH:     return ofxChecksum::xxHash(path);
+		case ofxChecksum::Type::XX_HASH3_64:  return ofxChecksum::xxHash3_64(path);
+		case ofxChecksum::Type::XX_HASH3_128: return ofxChecksum::xxHash3_128(path);
+	}
+	return {};
+}
+}
+
 ofxSimpleHttp::ofxSimpleHttp(){
 
 	COPY_BUFFER_SIZE = 1024 * 512; //  kb buffer size
@@ -615,15 +627,7 @@ bool ofxSimpleHttp::downloadURL(ofxSimpleHttpResponse* resp, bool sendResultThro
 			ofFile f;
 			f.open(resp->absolutePath);
 			if (f.exists()){
-				switch(resp->checksumType){
-					case ofxChecksum::Type::SHA1:
-						resp->calculatedChecksum = ofxChecksum::calcSha1(resp->absolutePath);
-						break;
-					case ofxChecksum::Type::XX_HASH:
-						resp->calculatedChecksum = ofxChecksum::xxHash(resp->absolutePath);
-						break;
-					default: break;
-				}
+				resp->calculatedChecksum = calculateFileChecksum(resp->absolutePath, resp->checksumType);
 
 				fileIsAlreadyHere = resp->calculatedChecksum == resp->expectedChecksum;
 
@@ -686,6 +690,7 @@ bool ofxSimpleHttp::downloadURL(ofxSimpleHttpResponse* resp, bool sendResultThro
 				if(saveToDisk){
 					streamCopyWithProgress(rs, myfile, resp->serverReportedSize, resp->downloadedSoFar, resp->chunkTested,
 									   resp->downloadProgress, resp->downloadSpeed, resp->downloadCanceled);
+					myfile.close();
 
 				}else{
 
@@ -701,15 +706,7 @@ bool ofxSimpleHttp::downloadURL(ofxSimpleHttpResponse* resp, bool sendResultThro
 				resp->downloadedBytes = resp->serverReportedSize;
 
 				if (resp->expectedChecksum.length() > 0){
-					switch(resp->checksumType){
-						case ofxChecksum::Type::SHA1:
-							resp->calculatedChecksum = ofxChecksum::calcSha1(resp->absolutePath);
-							break;
-						case ofxChecksum::Type::XX_HASH:
-							resp->calculatedChecksum = ofxChecksum::xxHash(resp->absolutePath);
-							break;
-						default: break;
-					}
+					resp->calculatedChecksum = calculateFileChecksum(resp->absolutePath, resp->checksumType);
 
 					resp->checksumOK = resp->expectedChecksum == resp->calculatedChecksum;
 
@@ -731,7 +728,7 @@ bool ofxSimpleHttp::downloadURL(ofxSimpleHttpResponse* resp, bool sendResultThro
 				ok = false;
 			}
 			srcOfFile.close();
-			myfile.close();
+			if(myfile.is_open()) myfile.close();
 
 
 			if(!ok && saveToDisk){
@@ -880,15 +877,7 @@ bool ofxSimpleHttp::downloadURL(ofxSimpleHttpResponse* resp, bool sendResultThro
 					resp->timeTakenToDownload = ofGetElapsedTimef() - resp->timeDowloadStarted;
 					if (resp->expectedChecksum.length() > 0){
 
-						switch(resp->checksumType){
-							case ofxChecksum::Type::SHA1:
-								resp->calculatedChecksum = ofxChecksum::calcSha1(resp->absolutePath);
-								break;
-							case ofxChecksum::Type::XX_HASH:
-								resp->calculatedChecksum = ofxChecksum::xxHash(resp->absolutePath);
-								break;
-							default: break;
-						}
+						resp->calculatedChecksum = calculateFileChecksum(resp->absolutePath, resp->checksumType);
 
 						resp->checksumOK = resp->expectedChecksum == resp->calculatedChecksum;
 
