@@ -28,7 +28,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         path = urlsplit(self.path).path
         body = self.ident.encode()
-        self.send_response(200)
+        self.send_response(404 if path == '/missing' else 200)
         if path == '/chunked':
             self.send_header('Transfer-Encoding', 'chunked')
             self.end_headers()

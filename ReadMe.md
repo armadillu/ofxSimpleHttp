@@ -14,7 +14,7 @@ OpenFrameworks addon to make http downloads easy;
 * parallel downloads
 * download queues
 * cancel downloads
-* checksum checked downloads (sha1)
+* checksum checked downloads (SHA-1, XXHash64, XXH3 64-bit and 128-bit)
 * skip download if file is already there and sha1 matches
 * download reports (http status codes, download speed, total time, etc)
 * ofEvents from main thread, or bg thread if required
@@ -22,6 +22,10 @@ OpenFrameworks addon to make http downloads easy;
 ![img1](https://farm6.staticflickr.com/5556/14785717148_c953b4d82e_z_d.jpg)
 
 ![img1](https://farm4.staticflickr.com/3909/14785770407_718d5752cf_z_d.jpg)
+
+## Downloads to disk
+
+Downloads write to a temporary file in the destination directory. A complete, nonempty transfer with a successful status and a matching checksum, when supplied, replaces the destination by rename. A failed transfer leaves an existing destination intact. The response's `absolutePath` always refers to the destination. Check `ok` before using it.
 
 ## Opt-in HTTP connection reuse
 

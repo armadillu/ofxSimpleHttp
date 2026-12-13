@@ -13,6 +13,8 @@ public:
 		XX_HASH3_128
 	};
 
+	static std::string calculate(const std::string& path, Type type);
+
 	//checks if sha1 match between file & expected sha1
 	static bool sha1(const std::string & filePath,
 					 const std::string & sha1String,

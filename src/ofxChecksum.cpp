@@ -16,6 +16,16 @@
 //}
 
 
+std::string ofxChecksum::calculate(const std::string& path, ofxChecksum::Type type){
+	switch(type){
+		case ofxChecksum::Type::SHA1:        return ofxChecksum::calcSha1(path);
+		case ofxChecksum::Type::XX_HASH:     return ofxChecksum::xxHash(path);
+		case ofxChecksum::Type::XX_HASH3_64:  return ofxChecksum::xxHash3_64(path);
+		case ofxChecksum::Type::XX_HASH3_128: return ofxChecksum::xxHash3_128(path);
+	}
+	return {};
+}
+
 bool ofxChecksum::sha1(const std::string& filePath,
 					   const std::string& sha1String,
 					   bool verbose){

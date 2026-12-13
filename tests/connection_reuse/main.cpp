@@ -99,6 +99,25 @@ int main(int argc, char** argv){
         auto checksum = http.fetchURLtoDiskBlocking(base + "/id", dir, "intentionally-wrong-checksum");
         check(!checksum.ok && !checksum.checksumOK, "checksum mismatch behavior is unchanged");
         check(first == get(http, base + "/id"), "checksum mismatch does not corrupt transport");
+        const auto missing = http.fetchURLtoDiskBlocking(base + "/missing", dir);
+        check(!missing.ok && missing.status == 404 && !ofFile::doesFileExist(missing.absolutePath),
+              "404 leaves no destination file");
+        ofBufferToFile(missing.absolutePath, ofBuffer("previous", 8));
+        const auto failed = http.fetchURLtoDiskBlocking(base + "/missing", dir);
+        check(!failed.ok && ofBufferFromFile(missing.absolutePath).getText() == "previous",
+              "404 preserves previous file");
+        const auto truncated = http.fetchURLtoDiskBlocking(base + "/truncate", dir);
+        check(!truncated.ok && !ofFile::doesFileExist(truncated.absolutePath), "incomplete download discarded");
+        ofBufferToFile(disk.absolutePath, ofBuffer("previous", 8));
+        const auto mismatch = http.fetchURLtoDiskBlocking(base + "/id", dir, "wrong");
+        check(!mismatch.ok && ofBufferFromFile(disk.absolutePath).getText() == "previous",
+              "checksum failure preserves previous file");
+        const auto replaced = http.fetchURLtoDiskBlocking(base + "/id", dir);
+        check(replaced.ok && ofBufferFromFile(disk.absolutePath).getText() != "previous",
+              "successful replacement after failed verification");
+        for(const auto& entry : of::filesystem::directory_iterator(dir)){
+            check(entry.path().filename().string().find(".download-") != 0, "no leftover partial downloads");
+        }
         // Async cancellation must not retain a partially consumed response.
         first = get(http, base + "/id");
         http.setNotifyFromMainThread(false);

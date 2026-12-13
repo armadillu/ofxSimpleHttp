@@ -18,6 +18,7 @@
 #include "Poco/Net/SSLManager.h"
 #include "Poco/Net/NetException.h"
 #include "Poco/URI.h"
+#include "Poco/UUIDGenerator.h"
 #include "Poco/Net/HTTPRequest.h"
 #include "Poco/Net/HTTPResponse.h"
 
@@ -28,18 +29,6 @@ using namespace Poco::Net;
 using namespace Poco;
 using Poco::Exception;
 using Poco::Net::HTTPClientSession;
-
-namespace {
-std::string calculateFileChecksum(const std::string& path, ofxChecksum::Type type){
-	switch(type){
-		case ofxChecksum::Type::SHA1:        return ofxChecksum::calcSha1(path);
-		case ofxChecksum::Type::XX_HASH:     return ofxChecksum::xxHash(path);
-		case ofxChecksum::Type::XX_HASH3_64:  return ofxChecksum::xxHash3_64(path);
-		case ofxChecksum::Type::XX_HASH3_128: return ofxChecksum::xxHash3_128(path);
-	}
-	return {};
-}
-}
 
 ofxSimpleHttp::ofxSimpleHttp(){
 
@@ -519,6 +508,7 @@ void ofxSimpleHttp::setSilent(bool noLogging){
 
 ofxSimpleHttpResponse ofxSimpleHttp::fetchURLBlocking(std::string  url){
 
+	response = ofxSimpleHttpResponse();
 	response.url = url;
 	response.who = this;
 	response.downloadCanceled = false;
@@ -594,6 +584,7 @@ ofxSimpleHttpResponse ofxSimpleHttp::fetchURLtoDiskBlocking(std::string  url, st
 	ofDirectory d;
 	d.createDirectory(dirWhereToSave, true, true); //create the download dir first
 
+	response = ofxSimpleHttpResponse();
 	response.absolutePath = savePath;
 	response.url = url;
 	response.who = this;
@@ -615,7 +606,9 @@ ofxSimpleHttpResponse ofxSimpleHttp::fetchURLtoDiskBlocking(std::string  url, st
 
 bool ofxSimpleHttp::downloadURL(ofxSimpleHttpResponse* resp, bool sendResultThroughEvents, bool beingCalledFromMainThread, bool saveToDisk){
 
+	namespace fs = of::filesystem;
 	bool ok = false;
+	resp->ok = false;
 	std::ofstream myfile;
 	bool fileIsAlreadyHere = false;
 	resp->responseBody = "";
@@ -627,7 +620,7 @@ bool ofxSimpleHttp::downloadURL(ofxSimpleHttpResponse* resp, bool sendResultThro
 			ofFile f;
 			f.open(resp->absolutePath);
 			if (f.exists()){
-				resp->calculatedChecksum = calculateFileChecksum(resp->absolutePath, resp->checksumType);
+				resp->calculatedChecksum = ofxChecksum::calculate(resp->absolutePath, resp->checksumType);
 
 				fileIsAlreadyHere = resp->calculatedChecksum == resp->expectedChecksum;
 
@@ -663,61 +656,41 @@ bool ofxSimpleHttp::downloadURL(ofxSimpleHttpResponse* resp, bool sendResultThro
 
 		std::string protocol = resp->url.substr(0,7);
 
-		if(saveToDisk || protocol == "file://"){
-			myfile.open( resp->absolutePath.c_str(), std::ios_base::binary );
+		fs::path temporary;
+		if(saveToDisk){
+			// A sibling file keeps the final rename on the same filesystem.
+			temporary = fs::path(resp->absolutePath).parent_path() /
+				(".download-" + UUIDGenerator::defaultGenerator().createRandom().toString());
+			myfile.open(temporary, std::ios::binary);
 		}
 
-		if(protocol == "file://"){
+		if(saveToDisk && !myfile){
+			resp->status = -1;
+			resp->reasonForStatus = "Cannot create temporary file for " + resp->absolutePath;
+		}else if(protocol == "file://"){
 
 			std::string srcFilePath = resp->url.substr(7, resp->url.length() - 7);
 
 #ifdef TARGET_WIN32
 			ofStringReplace(srcFilePath, "\\", "/"); //for windows, replace escaped backslashes
 #endif
-			//ofFile::copyFromTo(srcFile, resp->absolutePath);
-
-			ofFile srcOfFile;
-			bool openOK = srcOfFile.open(ofToDataPath(srcFilePath, true), ofFile::ReadOnly);
-			resp->downloadSpeed = 0;
-			resp->downloadedBytes = 0;
-
-			if(srcOfFile.exists()){
-				uint64_t size = srcOfFile.getSize();
+			const auto source = ofToDataPathFS(srcFilePath, true);
+			std::ifstream rs(source, std::ios::binary);
+			std::error_code error;
+			const auto size = fs::file_size(source, error);
+			if(rs && !error){
 				resp->serverReportedSize = size;
 				resp->timeDowloadStarted = ofGetElapsedTimef();
-				std::ifstream rs (ofToDataPath(srcFilePath, true).c_str(), std::ifstream::binary);
-
-				if(saveToDisk){
-					streamCopyWithProgress(rs, myfile, resp->serverReportedSize, resp->downloadedSoFar, resp->chunkTested,
-									   resp->downloadProgress, resp->downloadSpeed, resp->downloadCanceled);
-					myfile.close();
-
-				}else{
-
-					std::ostringstream output;
-					streamCopyWithProgress(rs, output, resp->serverReportedSize, resp->downloadedSoFar, resp->chunkTested,
-													  resp->downloadProgress, resp->downloadSpeed, resp->downloadCanceled);
-					resp->responseBody = output.str();
-
-				}
-				resp->ok = true;
-				resp->status = 200;
+				std::ostringstream output;
+				std::ostream& destination = saveToDisk ? static_cast<std::ostream&>(myfile) : output;
+				resp->downloadedBytes = streamCopyWithProgress(rs, destination, resp->serverReportedSize,
+					resp->downloadedSoFar, resp->chunkTested, resp->downloadProgress, resp->downloadSpeed, resp->downloadCanceled);
+				if(!saveToDisk) resp->responseBody = output.str();
 				resp->timeTakenToDownload = ofGetElapsedTimef() - resp->timeDowloadStarted;
-				resp->downloadedBytes = resp->serverReportedSize;
-
-				if (resp->expectedChecksum.length() > 0){
-					resp->calculatedChecksum = calculateFileChecksum(resp->absolutePath, resp->checksumType);
-
-					resp->checksumOK = resp->expectedChecksum == resp->calculatedChecksum;
-
-					if(!resp->checksumOK){
-						if(!silent) ofLogNotice("ofxSimpleHttp") << "file:// copy OK but Checksum FAILED";
-						if(!silent) ofLogNotice("ofxSimpleHttp") << "Checksum (" + ofxChecksum::toString(resp->checksumType) + ") was meant to be: \"" << resp->expectedChecksum << "\" but is: \"" << resp->calculatedChecksum<< "\"";
-					}
-				}
-
-				rs.close();
-				ok = true;
+				ok = !resp->downloadCanceled && !rs.bad() && resp->downloadedBytes == resp->serverReportedSize;
+				resp->ok = ok;
+				resp->status = ok ? 200 : -1;
+				if(!ok) resp->reasonForStatus = "Incomplete file copy";
 			}else{
 				ofLogError("ofxSimpleHttp") << "Source File does not exist! " << resp->url;
 				resp->ok = false;
@@ -727,14 +700,6 @@ bool ofxSimpleHttp::downloadURL(ofxSimpleHttpResponse* resp, bool sendResultThro
 				resp->checksumOK = false;
 				ok = false;
 			}
-			srcOfFile.close();
-			if(myfile.is_open()) myfile.close();
-
-
-			if(!ok && saveToDisk){
-				ofFile::removeFile(resp->absolutePath, false); //if we failed, dont leave an empty file in there
-			}
-
 		}else{
 
             // Keep session ownership local until the entire response is consumed.
@@ -875,51 +840,10 @@ bool ofxSimpleHttp::downloadURL(ofxSimpleHttpResponse* resp, bool sendResultThro
 					}
 
 					resp->timeTakenToDownload = ofGetElapsedTimef() - resp->timeDowloadStarted;
-					if (resp->expectedChecksum.length() > 0){
-
-						resp->calculatedChecksum = calculateFileChecksum(resp->absolutePath, resp->checksumType);
-
-						resp->checksumOK = resp->expectedChecksum == resp->calculatedChecksum;
-
-						if(!resp->checksumOK){
-							ofLogNotice("ofxSimpleHttp") << "downloaded OK but Checksum FAILED";
-							ofLogNotice("ofxSimpleHttp") << "Checksum (" + ofxChecksum::toString(resp->checksumType) + ") was meant to be: \"" << resp->expectedChecksum << "\" but is: \"" << resp->calculatedChecksum<< "\"";
-						}
-					}
-
-					resp->downloadSpeed = 0;
-					resp->downloadedBytes = 0;
-
-					if (resp->downloadCanceled){
-						//delete half-baked download file
-						if (resp->downloadToDisk){
-							ofFile f;
-							if(f.open(resp->absolutePath)){
-								if (f.isFile()){
-									f.remove();
-								}
-							}
-						}
-
-					}else{ //download not canceled
-
-						if(saveToDisk){
-							std::string msg = "downloadURL() downloaded to \"" + resp->absolutePath + "\"";
-							if(!silent) ofLogNotice("ofxSimpleHttp", msg);
-							//ask the filesystem what is the real size of the file
-							ofFile file;
-							try{
-								file.open(resp->absolutePath.c_str());
-								resp->downloadedBytes = file.getSize();
-								file.close();
-							}catch(Exception& exc){
-								std::string msg = "downloadURL(" + resp->fileName + ") >> Exception at file.open: " + exc.displayText();
-								ofLogError("ofxSimpleHttp") << msg ;
-							}
-						}else{
-							resp->downloadedBytes = resp->responseBody.size();
-						}
-
+					resp->downloadedBytes = copySize;
+					if(resp->downloadCanceled){
+						resp->reasonForStatus = "Download canceled";
+					}else{
 						if(resp->timeTakenToDownload > 0.01f){
 							resp->avgDownloadSpeed = (resp->downloadedBytes ) / resp->timeTakenToDownload; //bytes/sec
 							if(!silent) ofLogNotice("ofxSimpleHttp") << "downloadURL() >> download completed - \"" << resp->url << "\" - avg Dl speed: " <<
@@ -932,7 +856,7 @@ bool ofxSimpleHttp::downloadURL(ofxSimpleHttpResponse* resp, bool sendResultThro
 						bool sizeMissmatch = resp->serverReportedSize > 0 && resp->serverReportedSize != resp->downloadedBytes;
 
 						//check download file size mismatch
-						if ( sizeMissmatch && !isAPI ) {
+						if ((saveToDisk && !completeResponse) || (sizeMissmatch && !isAPI)) {
 							std::string msg;
 
 							if (resp->downloadedBytes == 0){
@@ -979,12 +903,6 @@ bool ofxSimpleHttp::downloadURL(ofxSimpleHttpResponse* resp, bool sendResultThro
 					ok = false;
 				}
 
-				//last check for OK flag
-				if(!resp->checksumOK){
-					resp->ok = false;
-					resp->reasonForStatus += " / Checksum mismatch! (" + ofxChecksum::toString(resp->checksumType) + ")";
-				}
-
 			}catch(Exception& exc){
 
 				if (session) session->reset();
@@ -1011,6 +929,36 @@ bool ofxSimpleHttp::downloadURL(ofxSimpleHttpResponse* resp, bool sendResultThro
             
             // Also closes sessions on exception or incomplete response.
             sessionOwner.reset();
+		}
+
+		if(saveToDisk){
+			if(myfile.is_open()) myfile.close();
+			if(resp->ok && (!myfile || resp->downloadCanceled || resp->downloadedBytes <= 0)){
+				resp->ok = false;
+				resp->reasonForStatus = "Incomplete or empty download";
+			}
+			if(resp->ok && !resp->expectedChecksum.empty()){
+				resp->calculatedChecksum = ofxChecksum::calculate(temporary.string(), resp->checksumType);
+				resp->checksumOK = resp->expectedChecksum == resp->calculatedChecksum;
+				if(!resp->checksumOK){
+					resp->ok = false;
+					resp->reasonForStatus = "Checksum mismatch (" + ofxChecksum::toString(resp->checksumType) + ")";
+				}
+			}
+			std::error_code error;
+			if(resp->ok){
+				fs::rename(temporary, resp->absolutePath, error);
+				if(error){
+					resp->ok = false;
+					resp->reasonForStatus = "Cannot replace " + resp->absolutePath + ": " + error.message();
+				}
+			}
+			if(!resp->ok){
+				fs::remove(temporary, error);
+				if(error) ofLogWarning("ofxSimpleHttp") << "Cannot remove " << temporary << ": " << error.message();
+				if(!silent) ofLogWarning("ofxSimpleHttp") << resp->url << ": " << resp->reasonForStatus;
+			}
+			ok = resp->ok;
 		}
 	}else{
 		resp->timeTakenToDownload = 0;
@@ -1160,7 +1108,7 @@ ofxSimpleHttpResponse::ofxSimpleHttpResponse(){
 	serverReportedSize = -1;
 	downloadedSoFar = 0;
 	status = -1;
-	fileWasHere = false;
+	ok = downloadCanceled = fileWasHere = false;
 	timeDowloadStarted = ofGetElapsedTimef();
 	chunkTested = false;
 }
